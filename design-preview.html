@@ -1,0 +1,1141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SwingScan</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&display=swap');
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#020409;--surface:rgba(255,255,255,0.032);--border:rgba(255,255,255,0.065);
+  --border-h:rgba(99,102,241,0.5);--indigo:#6366f1;--cyan:#06b6d4;
+  --green:#10b981;--amber:#f59e0b;--red:#ef4444;--text:#f1f5f9;
+  --muted:rgba(148,163,184,0.55);
+}
+html,body{height:100%;overflow:hidden;background:var(--bg);font-family:'Inter',sans-serif;color:var(--text)}
+#bg-canvas{position:fixed;inset:0;z-index:0;pointer-events:none}
+.cursor-glow{position:fixed;width:500px;height:500px;border-radius:50%;pointer-events:none;z-index:1;background:radial-gradient(circle,rgba(99,102,241,0.06) 0%,transparent 65%);transform:translate(-50%,-50%);transition:left .12s,top .12s}
+.grid-texture{display:none}
+.app{position:relative;z-index:2;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+
+/* ── Header ── */
+header{display:flex;align-items:center;justify-content:space-between;padding:0 24px;height:56px;flex-shrink:0;background:rgba(4,0,18,0.88);border-bottom:1px solid rgba(255,255,255,0.1);backdrop-filter:blur(28px)}
+.logo{font-size:17px;font-weight:800;letter-spacing:-.5px;display:flex;align-items:center;gap:10px}
+.logo-icon{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,var(--indigo),var(--cyan));display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 0 16px rgba(99,102,241,0.5),0 0 40px rgba(99,102,241,0.2)}
+.logo-text{background:linear-gradient(135deg,#fff 30%,rgba(99,102,241,0.9));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.search-wrap{position:relative}
+.search-input{width:220px;height:34px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:0 14px 0 34px;color:var(--text);font-size:13px;font-family:inherit;outline:none;transition:all .2s}
+.search-input:focus{border-color:var(--border-h);background:rgba(99,102,241,0.06);box-shadow:0 0 0 3px rgba(99,102,241,0.12)}
+.search-input::placeholder{color:var(--muted)}
+.search-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:14px;pointer-events:none}
+.header-right{display:flex;align-items:center;gap:16px}
+.live-badge{display:flex;align-items:center;gap:6px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.25);border-radius:100px;padding:4px 12px;font-size:11px;font-weight:600;color:var(--green);letter-spacing:1px}
+.live-dot{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.8)}}
+.date-badge{font-size:11px;color:var(--muted);font-weight:500;font-family:'JetBrains Mono',monospace}
+
+/* ── Layout ── */
+.main{display:grid;grid-template-columns:268px 1fr 260px;flex:1;overflow:hidden}
+
+/* ── Sidebar ── */
+.sidebar{border-right:1px solid rgba(255,255,255,0.1);display:flex;flex-direction:column;background:rgba(6,0,22,0.78);overflow:hidden}
+.sidebar-tabs{display:flex;border-bottom:1px solid var(--border);flex-shrink:0}
+.sidebar-tab{flex:1;padding:11px 0;font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;text-align:center;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;transition:all .2s;margin-bottom:-1px}
+.sidebar-tab:hover{color:var(--text)}
+.sidebar-tab.active{color:#a5b4fc;border-bottom-color:var(--indigo)}
+.sidebar-tab-count{display:inline-flex;align-items:center;justify-content:center;background:rgba(99,102,241,0.25);color:#a5b4fc;border-radius:100px;font-size:9px;padding:1px 6px;margin-left:5px;min-width:18px}
+.stock-list{flex:1;overflow-y:auto;padding:8px}
+.stock-list::-webkit-scrollbar{width:3px}
+.stock-list::-webkit-scrollbar-thumb{background:rgba(99,102,241,0.3);border-radius:2px}
+
+/* ── Stock Card ── */
+.stock-card{border-radius:12px;padding:11px 13px;margin-bottom:6px;cursor:pointer;position:relative;overflow:hidden;border:1px solid var(--border);background:var(--surface);transition:all .22s cubic-bezier(.4,0,.2,1)}
+.stock-card::before{content:'';position:absolute;inset:0;border-radius:12px;background:linear-gradient(135deg,rgba(99,102,241,0.08),transparent);opacity:0;transition:opacity .22s}
+.stock-card:hover::before{opacity:1}
+.stock-card:hover{border-color:rgba(99,102,241,0.35);transform:translateX(3px);box-shadow:0 4px 24px rgba(0,0,0,0.4),-4px 0 20px rgba(99,102,241,0.12)}
+.stock-card.active{border-color:var(--border-h);background:rgba(99,102,241,0.08);box-shadow:0 0 0 1px rgba(99,102,241,0.2),0 8px 32px rgba(99,102,241,0.12)}
+.stock-card.active::after{content:'';position:absolute;left:0;top:20%;bottom:20%;width:3px;border-radius:0 2px 2px 0;background:linear-gradient(180deg,var(--indigo),var(--cyan));box-shadow:0 0 12px var(--indigo)}
+.card-top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:7px}
+.card-ticker{font-size:15px;font-weight:800;letter-spacing:-.3px}
+.card-right-top{display:flex;align-items:center;gap:6px}
+.card-price{font-size:13px;font-weight:700;font-family:'JetBrains Mono',monospace}
+/* Star / watch button */
+.watch-btn{width:22px;height:22px;border-radius:6px;border:1px solid var(--border);background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--muted);transition:all .2s;flex-shrink:0;line-height:1}
+.watch-btn:hover{border-color:rgba(245,158,11,0.5);color:var(--amber);background:rgba(245,158,11,0.08)}
+.watch-btn.watching{border-color:rgba(245,158,11,0.5);color:var(--amber);background:rgba(245,158,11,0.1);box-shadow:0 0 10px rgba(245,158,11,0.2)}
+.card-bottom{display:flex;justify-content:space-between;align-items:center}
+.card-name{font-size:10px;color:var(--muted);font-weight:500}
+.card-rsi{font-size:11px;font-weight:700;font-family:'JetBrains Mono',monospace;padding:2px 7px;border-radius:6px}
+.rsi-hot{color:var(--green);background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.25);text-shadow:0 0 10px var(--green)}
+.rsi-warm{color:var(--amber);background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.2)}
+.card-score{display:flex;gap:3px;margin-top:9px}
+.pip{height:3px;flex:1;border-radius:2px;background:rgba(255,255,255,0.07);transition:all .3s}
+.pip.on{background:linear-gradient(90deg,var(--indigo),var(--cyan));box-shadow:0 0 6px rgba(99,102,241,0.5)}
+/* ── Verdict badges ── */
+.verdict-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:20px;font-size:10px;font-weight:700;letter-spacing:.8px}
+.vb-buy{background:rgba(16,185,129,.15);color:#10b981;border:1px solid rgba(16,185,129,.3)}
+.vb-hold{background:rgba(245,158,11,.12);color:#f59e0b;border:1px solid rgba(245,158,11,.25)}
+.vb-skip{background:rgba(239,68,68,.12);color:#ef4444;border:1px solid rgba(239,68,68,.25)}
+/* ── Conviction bar ── */
+.conv-bar-wrap{margin-top:7px;display:flex;align-items:center;gap:6px}
+.conv-bar-track{flex:1;height:3px;background:rgba(255,255,255,0.07);border-radius:2px;overflow:hidden}
+.conv-bar-fill{height:100%;border-radius:2px;transition:width .4s}
+.conv-bar-fill.pos{background:linear-gradient(90deg,#10b981,#06b6d4)}
+.conv-bar-fill.neg{background:linear-gradient(90deg,#ef4444,#f43f5e)}
+.conv-label{font-size:10px;color:rgba(255,255,255,0.35);white-space:nowrap}
+/* ── AI Conviction panel section ── */
+.ai-section{margin-top:10px;padding:10px 12px;background:rgba(99,102,241,0.06);border:1px solid rgba(99,102,241,0.15);border-radius:8px}
+.ai-section-title{font-size:9px;letter-spacing:1.5px;text-transform:uppercase;color:rgba(255,255,255,0.35);margin-bottom:8px}
+.ai-verdict-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.ai-risk-label{font-size:9px;color:rgba(255,255,255,0.35);text-transform:uppercase;letter-spacing:.8px;margin-bottom:3px}
+.ai-risk-text{font-size:11px;color:rgba(255,255,255,0.7);line-height:1.45}
+.ai-catalyst-text{font-size:11px;color:rgba(16,185,129,0.85);line-height:1.45}
+
+/* ── Watchlist ── */
+.watchlist-view{flex:1;overflow-y:auto;padding:8px;display:none}
+.watchlist-view.active{display:block}
+.watchlist-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:160px;color:var(--muted);font-size:12px;text-align:center;gap:8px}
+.watchlist-empty .wl-icon{font-size:32px;opacity:0.3}
+.wl-card{border-radius:12px;padding:11px 13px;margin-bottom:6px;border:1px solid var(--border);background:var(--surface);cursor:pointer;transition:all .2s;position:relative}
+.wl-card:hover{border-color:rgba(245,158,11,0.3);background:rgba(245,158,11,0.05);transform:translateX(2px)}
+.wl-row1{display:flex;justify-content:space-between;align-items:center;margin-bottom:5px}
+.wl-ticker{font-size:14px;font-weight:800}
+.wl-remove{width:18px;height:18px;border-radius:50%;border:1px solid var(--border);background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--muted);transition:all .2s;line-height:1}
+.wl-remove:hover{border-color:rgba(239,68,68,0.5);color:var(--red);background:rgba(239,68,68,0.08)}
+.wl-row2{display:flex;justify-content:space-between;align-items:flex-end}
+.wl-prices{display:flex;flex-direction:column;gap:2px}
+.wl-current{font-size:14px;font-weight:700;font-family:'JetBrains Mono',monospace}
+.wl-add-price{font-size:9px;color:var(--muted);letter-spacing:.5px}
+.wl-change{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.wl-pct{font-size:15px;font-weight:800;font-family:'JetBrains Mono',monospace}
+.wl-pct.pos{color:var(--green)}
+.wl-pct.neg{color:var(--red)}
+.wl-date{font-size:9px;color:var(--muted)}
+.wl-bar{height:2px;border-radius:1px;margin-top:8px;background:rgba(255,255,255,0.06)}
+.wl-bar-fill{height:100%;border-radius:1px;transition:width .5s}
+
+/* ── Chart Area ── */
+.chart-area{display:flex;flex-direction:column;overflow:hidden;position:relative;background:rgba(6,0,22,0.58);backdrop-filter:blur(16px)}
+.stock-hero{padding:16px 22px 12px;flex-shrink:0;border-bottom:1px solid rgba(255,255,255,0.08);background:rgba(6,0,22,0.65);display:flex;align-items:flex-start;justify-content:space-between;position:relative;overflow:hidden}
+.hero-glow{position:absolute;top:-60px;left:-60px;width:250px;height:250px;border-radius:50%;background:radial-gradient(circle,rgba(99,102,241,0.1) 0%,transparent 65%);pointer-events:none}
+.hero-ticker{font-size:30px;font-weight:900;letter-spacing:-1.5px;line-height:1;margin-bottom:3px;background:linear-gradient(135deg,#fff 40%,rgba(99,102,241,0.9));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.hero-name{font-size:11px;color:var(--muted);font-weight:500}
+.hero-signals{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;align-items:center}
+/* Signal pill — visual only, no click-to-learn */
+.signal-pill{padding:4px 11px;border-radius:100px;font-size:11px;font-weight:600;border:1px solid transparent;pointer-events:none}
+.sp-green{background:rgba(16,185,129,0.12);border-color:rgba(16,185,129,0.3);color:var(--green)}
+.sp-blue{background:rgba(6,182,212,0.1);border-color:rgba(6,182,212,0.25);color:var(--cyan)}
+.sp-amber{background:rgba(245,158,11,0.1);border-color:rgba(245,158,11,0.25);color:var(--amber)}
+/* Hero watch + actions */
+.hero-right{text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.hero-price{font-size:34px;font-weight:900;font-family:'JetBrains Mono',monospace;letter-spacing:-1px;line-height:1}
+.hero-change{font-size:12px;font-weight:600;padding:3px 10px;border-radius:100px;display:inline-block}
+.change-pos{color:var(--green);background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.2)}
+.change-neg{color:var(--red);background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.2)}
+.hero-watch-btn{padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface);cursor:pointer;font-size:11px;font-weight:700;color:var(--muted);transition:all .2s;letter-spacing:.5px;display:flex;align-items:center;gap:5px}
+.hero-watch-btn:hover{border-color:rgba(245,158,11,0.4);color:var(--amber);background:rgba(245,158,11,0.08)}
+.hero-watch-btn.watching{border-color:rgba(245,158,11,0.5);color:var(--amber);background:rgba(245,158,11,0.1);box-shadow:0 0 14px rgba(245,158,11,0.15)}
+
+/* ── Chart Tabs ── */
+.chart-tabs{display:flex;align-items:center;gap:4px;padding:8px 18px;flex-shrink:0;border-bottom:1px solid rgba(255,255,255,0.07);background:rgba(4,0,18,0.5)}
+.chart-tab{padding:5px 13px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid transparent;color:var(--muted);transition:all .2s}
+.chart-tab:hover{color:var(--text);background:var(--surface)}
+.chart-tab.active{background:rgba(99,102,241,0.15);border-color:rgba(99,102,241,0.35);color:#a5b4fc;box-shadow:0 0 16px rgba(99,102,241,0.12)}
+/* small ? button next to tab */
+.tab-learn{width:14px;height:14px;border-radius:50%;border:1px solid rgba(99,102,241,0.3);color:#a5b4fc;display:inline-flex;align-items:center;justify-content:center;font-size:8px;cursor:pointer;transition:all .2s;margin-left:-2px;vertical-align:middle}
+.tab-learn:hover{background:rgba(99,102,241,0.2);border-color:var(--indigo);box-shadow:0 0 8px rgba(99,102,241,0.4)}
+.tab-spacer{flex:1}
+.time-range{display:flex;gap:2px}
+.tr-btn{padding:4px 9px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;color:var(--muted);border:1px solid transparent;transition:all .15s;font-family:'JetBrains Mono',monospace}
+.tr-btn:hover{color:var(--text)}
+.tr-btn.active{color:var(--cyan);border-color:rgba(6,182,212,0.3);background:rgba(6,182,212,0.08)}
+
+/* ── Charts ── */
+.charts-container{flex:1;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;padding:10px 18px;gap:8px}
+.charts-container::-webkit-scrollbar{width:3px}
+.charts-container::-webkit-scrollbar-thumb{background:rgba(99,102,241,0.3);border-radius:2px}
+.chart-wrap{position:relative;min-height:0}
+.chart-label{position:absolute;top:4px;left:4px;z-index:3;font-size:9px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:5px}
+.info-btn{width:14px;height:14px;border-radius:50%;border:1px solid rgba(99,102,241,0.35);color:#a5b4fc;display:inline-flex;align-items:center;justify-content:center;font-size:8px;cursor:pointer;transition:all .2s;flex-shrink:0}
+.info-btn:hover{background:rgba(99,102,241,0.2);border-color:var(--indigo);box-shadow:0 0 8px rgba(99,102,241,0.4)}
+.legend-item{display:flex;align-items:center;gap:3px;font-size:8px;font-weight:600;letter-spacing:.5px}
+.legend-line{width:14px;height:2px;border-radius:1px}
+
+/* ── Right Panel ── */
+.right-panel{border-left:1px solid rgba(255,255,255,0.1);display:flex;flex-direction:column;background:rgba(6,0,22,0.68);backdrop-filter:blur(22px);overflow-y:auto;padding:14px}
+.right-panel::-webkit-scrollbar{width:3px}
+.right-panel::-webkit-scrollbar-thumb{background:rgba(99,102,241,0.3)}
+.panel-section{margin-bottom:18px}
+.panel-title{font-size:9px;letter-spacing:2.5px;text-transform:uppercase;color:var(--muted);font-weight:600;margin-bottom:10px}
+
+/* ── RSI Gauge ── */
+.rsi-gauge-wrap{display:flex;flex-direction:column;align-items:center;margin-bottom:4px}
+.gauge-svg{width:130px;height:75px}
+.gauge-value{font-size:26px;font-weight:900;font-family:'JetBrains Mono',monospace;text-align:center;line-height:1}
+.gauge-sublabel{font-size:10px;color:var(--muted);text-align:center;margin-top:3px;display:flex;align-items:center;justify-content:center;gap:4px}
+/* ? button style (shared) */
+.q-btn{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;border:1px solid rgba(99,102,241,0.35);color:#a5b4fc;font-size:8px;cursor:pointer;transition:all .2s;flex-shrink:0;line-height:1}
+.q-btn:hover{background:rgba(99,102,241,0.2);border-color:var(--indigo);box-shadow:0 0 8px rgba(99,102,241,0.4)}
+
+/* ── Stat Rows ── */
+.stat-row{display:flex;justify-content:space-between;align-items:center;padding:8px 11px;border-radius:10px;margin-bottom:5px;background:var(--surface);border:1px solid var(--border);transition:all .2s}
+.stat-row:hover{background:rgba(99,102,241,0.06);border-color:rgba(99,102,241,0.2)}
+.stat-name{font-size:10px;color:var(--muted);font-weight:600;letter-spacing:.5px;display:flex;align-items:center;gap:5px}
+.stat-value{font-size:15px;font-weight:700;font-family:'JetBrains Mono',monospace}
+
+/* ── Signal Status ── */
+.signal-status-item{display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid rgba(255,255,255,0.04)}
+.signal-status-item:last-child{border-bottom:none}
+.ss-name{font-size:12px;font-weight:500;color:rgba(255,255,255,0.65);display:flex;align-items:center;gap:5px}
+.ss-dot{width:5px;height:5px;border-radius:50%;flex-shrink:0}
+.ss-badge{font-size:10px;font-weight:700;padding:2px 9px;border-radius:100px}
+.ss-active{background:rgba(16,185,129,0.12);color:var(--green);border:1px solid rgba(16,185,129,0.3);box-shadow:0 0 8px rgba(16,185,129,0.12)}
+.ss-forming{background:rgba(245,158,11,0.1);color:var(--amber);border:1px solid rgba(245,158,11,0.25)}
+.ss-off{background:rgba(255,255,255,0.04);color:rgba(255,255,255,0.2);border:1px solid rgba(255,255,255,0.06)}
+
+/* ── Fundamentals ── */
+.fund-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.fund-item{background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:8px 10px}
+.fund-label{font-size:9px;color:var(--muted);letter-spacing:1px;text-transform:uppercase;margin-bottom:3px}
+.fund-value{font-size:13px;font-weight:700;font-family:'JetBrains Mono',monospace}
+
+/* ── Learn Tooltip (bottom sheet) ── */
+.tooltip-overlay{position:fixed;inset:0;z-index:9998;background:rgba(2,4,9,0.65);backdrop-filter:blur(4px);display:none;align-items:flex-end;justify-content:center;padding-bottom:28px}
+.tooltip-overlay.open{display:flex;animation:fadeIn .2s ease}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.tooltip-card{background:rgba(10,12,26,0.98);border:1px solid rgba(99,102,241,0.4);border-radius:20px;padding:20px 22px;max-width:400px;width:calc(100% - 40px);box-shadow:0 -4px 80px rgba(0,0,0,0.8),0 0 60px rgba(99,102,241,0.1);animation:slideUp .3s cubic-bezier(.34,1.56,.64,1);position:relative;overflow:hidden}
+.tooltip-card::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,rgba(99,102,241,0.6),rgba(6,182,212,0.6),transparent)}
+@keyframes slideUp{from{transform:translateY(30px);opacity:0}to{transform:translateY(0);opacity:1}}
+.tt-close{position:absolute;top:13px;right:14px;width:24px;height:24px;border-radius:50%;background:rgba(255,255,255,0.06);border:1px solid var(--border);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--muted);transition:all .2s}
+.tt-close:hover{background:rgba(255,255,255,0.12);color:var(--text)}
+.tt-icon{font-size:26px;margin-bottom:7px}
+.tt-title{font-size:15px;font-weight:800;color:#a5b4fc;margin-bottom:7px;letter-spacing:-.3px}
+.tt-body{font-size:12.5px;color:rgba(255,255,255,0.7);line-height:1.7}
+.tt-example{margin-top:11px;padding:9px 13px;background:rgba(99,102,241,0.08);border-radius:10px;border-left:3px solid var(--indigo);font-size:11.5px;color:rgba(255,255,255,0.55);line-height:1.6}
+.tt-example strong{color:#a5b4fc}
+
+/* ── Animations ── */
+.counting{animation:countFlash .4s ease}
+@keyframes countFlash{0%{opacity:0;transform:translateY(4px)}100%{opacity:1;transform:none}}
+*{scrollbar-width:thin;scrollbar-color:rgba(99,102,241,0.2) transparent}
+
+/* ══ LAYOUT B — Command View (wider charts, sidebar holds stats too) ══ */
+body.layout-b .main{grid-template-columns:300px 1fr}
+body.layout-b .right-panel{display:none}
+body.layout-b .sidebar-stats{display:block}
+.sidebar-stats{display:none;padding:10px 10px 6px;border-top:1px solid var(--border);overflow-y:auto;flex:1;min-height:0}
+.sidebar-stats .panel-title{font-size:9px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);font-weight:600;margin-bottom:8px;margin-top:4px}
+.sb-gauge-wrap{display:flex;align-items:center;gap:10px;margin-bottom:10px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:10px}
+.sb-gauge-wrap svg{width:70px;height:40px;flex-shrink:0}
+.sb-gauge-info{}
+.sb-rsi-val{font-size:20px;font-weight:900;font-family:'JetBrains Mono',monospace}
+.sb-rsi-lbl{font-size:9px;color:var(--muted);display:flex;align-items:center;gap:3px}
+.sb-stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:10px}
+.sb-stat-item{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:7px 9px;cursor:pointer;transition:all .2s}
+.sb-stat-item:hover{background:rgba(99,102,241,0.07);border-color:rgba(99,102,241,0.25)}
+.sb-stat-label{font-size:9px;color:var(--muted);letter-spacing:.5px;margin-bottom:3px;display:flex;align-items:center;gap:3px}
+.sb-stat-value{font-size:13px;font-weight:700;font-family:'JetBrains Mono',monospace}
+.sb-signals{}
+.sb-sig-row{display:flex;align-items:center;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(255,255,255,0.04);font-size:11px}
+.sb-sig-row:last-child{border-bottom:none}
+
+/* ══ LAYOUT C — Analytics Grid (horizontal stock bar, charts + stats side by side) ══ */
+body.layout-c .main{grid-template-columns:1fr;display:flex;flex-direction:column}
+body.layout-c .sidebar{display:none}
+body.layout-c .right-panel{display:none}
+body.layout-c .top-strip{display:flex}
+body.layout-c .chart-area{display:grid;grid-template-rows:auto auto 1fr;grid-template-columns:1fr 270px;flex:1;overflow:hidden}
+body.layout-c .stock-hero{grid-column:1/-1}
+body.layout-c .chart-tabs{grid-column:1}
+body.layout-c .charts-container{grid-column:1;border-right:1px solid var(--border)}
+body.layout-c .right-panel-c{display:flex}
+.right-panel-c{display:none;flex-direction:column;overflow-y:auto;padding:14px;background:rgba(2,4,9,0.4);grid-row:2/4;grid-column:2}
+
+/* Top strip */
+.top-strip{display:none;padding:10px 18px;border-bottom:1px solid var(--border);background:rgba(2,4,9,0.3);overflow-x:auto;flex-shrink:0;gap:8px;width:100%}
+.top-strip::-webkit-scrollbar{height:3px}
+.top-strip::-webkit-scrollbar-thumb{background:rgba(99,102,241,0.3)}
+.strip-card{flex-shrink:0;padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface);cursor:pointer;transition:all .2s;min-width:118px}
+.strip-card:hover{border-color:rgba(99,102,241,0.35);transform:translateY(-1px)}
+.strip-card.active{border-color:var(--border-h);background:rgba(99,102,241,0.1);box-shadow:0 4px 16px rgba(99,102,241,0.15)}
+.strip-ticker{font-size:13px;font-weight:800;letter-spacing:-.3px;margin-bottom:2px}
+.strip-price{font-size:11px;font-weight:600;font-family:'JetBrains Mono',monospace;color:rgba(255,255,255,0.75)}
+.strip-rsi{font-size:10px;font-weight:700;margin-top:2px}
+.strip-pips{display:flex;gap:2px;margin-top:5px}
+.strip-pip{height:3px;width:10px;border-radius:1px;background:rgba(255,255,255,0.07)}
+.strip-pip.on{background:linear-gradient(90deg,var(--indigo),var(--cyan))}
+
+/* Profile button */
+.profile-btn{display:flex;align-items:center;gap:10px;padding:6px 14px 6px 8px;border-radius:12px;border:1px solid var(--border);background:var(--surface);cursor:pointer;transition:all .2s;position:relative;margin-left:6px}
+.profile-btn:hover{border-color:rgba(99,102,241,0.5);background:rgba(99,102,241,0.07)}
+.profile-avatar{width:32px;height:32px;border-radius:10px;background:linear-gradient(135deg,var(--indigo),var(--cyan));display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;color:#fff;flex-shrink:0;box-shadow:0 0 14px rgba(99,102,241,0.4)}
+.profile-meta{display:flex;flex-direction:column;gap:1px}
+.profile-name{font-size:12px;font-weight:700;color:var(--text);line-height:1}
+.profile-saved{font-size:10px;color:var(--muted);line-height:1}
+.profile-saved b{color:var(--amber);font-weight:700}
+/* Profile dropdown */
+.profile-dropdown{position:fixed;top:0;right:0;width:280px;background:rgba(8,4,28,0.97);border:1px solid rgba(99,102,241,0.35);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,0.6),0 0 0 1px rgba(99,102,241,0.1);z-index:9999;overflow:hidden;display:none}
+.profile-dropdown.open{display:block;animation:dropIn .18s ease}
+@keyframes dropIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+.pd-header{padding:16px;border-bottom:1px solid rgba(255,255,255,0.07);display:flex;align-items:center;gap:12px}
+.pd-avatar{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,var(--indigo),var(--cyan));display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;color:#fff;box-shadow:0 0 20px rgba(99,102,241,0.4)}
+.pd-info{flex:1}
+.pd-name{font-size:14px;font-weight:700;color:var(--text)}
+.pd-sub{font-size:11px;color:var(--muted);margin-top:2px}
+.pd-autosave{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--green);margin-top:4px;font-weight:600}
+.pd-autosave::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green)}
+.pd-section{padding:10px 14px 6px;font-size:9px;color:var(--muted);letter-spacing:1.5px;text-transform:uppercase;font-weight:600}
+.pd-fav-list{padding:0 10px 12px;max-height:220px;overflow-y:auto}
+.pd-fav-item{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:10px;cursor:pointer;transition:background .15s;gap:8px}
+.pd-fav-item:hover{background:rgba(99,102,241,0.1)}
+.pd-fav-ticker{font-size:13px;font-weight:800;font-family:'JetBrains Mono',monospace;color:var(--text)}
+.pd-fav-name{font-size:10px;color:var(--muted);flex:1}
+.pd-fav-pct{font-size:11px;font-weight:700;font-family:'JetBrains Mono',monospace}
+.pd-fav-pct.pos{color:var(--green)}
+.pd-fav-pct.neg{color:var(--red)}
+.pd-empty{padding:20px;text-align:center;font-size:12px;color:var(--muted)}
+.pd-empty-icon{font-size:28px;opacity:.3;margin-bottom:8px}
+.pd-footer{padding:10px 14px;border-top:1px solid rgba(255,255,255,0.07);font-size:10px;color:var(--muted);text-align:center}
+</style>
+</head>
+<body>
+<canvas id="bg-canvas"></canvas>
+<div class="grid-texture"></div>
+<div class="cursor-glow" id="cursor-glow"></div>
+
+<div class="app">
+  <header>
+    <div class="logo">
+      <div class="logo-icon">⚡</div>
+      <span class="logo-text">SwingScan</span>
+    </div>
+    <div class="search-wrap">
+      <span class="search-icon">⌕</span>
+      <input class="search-input" placeholder="Search ticker or company..." id="search-input">
+    </div>
+    <div class="header-right">
+      <div class="live-badge"><div class="live-dot"></div>MARKET OPEN</div>
+      <div class="date-badge" id="live-date"></div>
+      <div class="profile-btn" id="profile-btn" onclick="toggleProfile()">
+        <div class="profile-avatar" id="profile-avatar-icon">S</div>
+        <div class="profile-meta">
+          <span class="profile-name" id="profile-display-name">My Profile</span>
+          <span class="profile-saved"><b id="profile-wl-count">0</b> favorites saved</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Top strip (Layout C only) -->
+  <div class="top-strip" id="top-strip"></div>
+
+  <div class="main">
+    <!-- LEFT SIDEBAR -->
+    <aside class="sidebar">
+      <div class="sidebar-tabs">
+        <div class="sidebar-tab active" id="tab-setups" onclick="switchTab('setups')">
+          Setups <span class="sidebar-tab-count" id="setups-count">20</span>
+        </div>
+        <div class="sidebar-tab" id="tab-watchlist" onclick="switchTab('watchlist')">
+          Watchlist <span class="sidebar-tab-count" id="wl-count">0</span>
+        </div>
+      </div>
+      <div class="stock-list" id="stock-list"></div>
+      <div class="watchlist-view" id="watchlist-view"></div>
+      <!-- Layout B: stats live in sidebar -->
+      <div class="sidebar-stats" id="sidebar-stats">
+        <div class="panel-title">RSI Gauge</div>
+        <div class="sb-gauge-wrap">
+          <svg viewBox="0 0 130 75">
+            <defs><linearGradient id="gg2" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#10b981"/><stop offset="40%" stop-color="#f59e0b"/><stop offset="100%" stop-color="#ef4444"/></linearGradient></defs>
+            <path d="M12 70 A53 53 0 0 1 118 70" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="9" stroke-linecap="round"/>
+            <path id="sb-gauge-fill" d="M12 70 A53 53 0 0 1 118 70" fill="none" stroke="url(#gg2)" stroke-width="9" stroke-linecap="round" stroke-dasharray="166" stroke-dashoffset="124"/>
+            <line id="sb-gauge-needle" x1="65" y1="70" x2="65" y2="26" stroke="white" stroke-width="2" stroke-linecap="round" transform="rotate(-80 65 70)" opacity=".9"/>
+            <circle cx="65" cy="70" r="4" fill="white" opacity=".9"/>
+          </svg>
+          <div class="sb-gauge-info">
+            <div class="sb-rsi-val" id="sb-gauge-value" style="color:#10b981">24.8</div>
+            <div class="sb-rsi-lbl"><span id="sb-gauge-label">Oversold</span> <span class="q-btn" onclick="openTooltip('rsi')">?</span></div>
+          </div>
+        </div>
+        <div class="panel-title">Key Levels</div>
+        <div class="sb-stat-grid">
+          <div class="sb-stat-item" onclick="openTooltip('ema')"><div class="sb-stat-label">50 EMA <span class="q-btn">?</span></div><div class="sb-stat-value" id="sb-ema50">$381</div></div>
+          <div class="sb-stat-item" onclick="openTooltip('ema200')"><div class="sb-stat-label">200 EMA <span class="q-btn">?</span></div><div class="sb-stat-value" id="sb-ema200" style="color:#ef4444">$402</div></div>
+          <div class="sb-stat-item"><div class="sb-stat-label">52W High</div><div class="sb-stat-value" id="sb-high">$468</div></div>
+          <div class="sb-stat-item"><div class="sb-stat-label">52W Low</div><div class="sb-stat-value" id="sb-low">$344</div></div>
+          <div class="sb-stat-item" onclick="openTooltip('macd')"><div class="sb-stat-label">MACD <span class="q-btn">?</span></div><div class="sb-stat-value" id="sb-macd">-4.82</div></div>
+          <div class="sb-stat-item" onclick="openTooltip('vol')"><div class="sb-stat-label">Volume <span class="q-btn">?</span></div><div class="sb-stat-value" id="sb-vol">18.4M</div></div>
+        </div>
+        <div class="panel-title">Signals</div>
+        <div class="sb-signals" id="sb-signals"></div>
+      </div>
+    </aside>
+
+    <!-- CENTER CHARTS -->
+    <div class="chart-area">
+      <div class="stock-hero">
+        <div class="hero-glow"></div>
+        <div class="hero-left">
+          <div class="hero-ticker" id="hero-ticker">MSFT</div>
+          <div class="hero-name" id="hero-name">Microsoft Corporation · NASDAQ · Technology</div>
+          <div class="hero-signals" id="hero-signals"></div>
+        </div>
+        <div class="hero-right">
+          <div class="hero-price" id="hero-price">$358.96</div>
+          <div class="hero-change change-pos" id="hero-change">▲ +2.14 (+0.60%)</div>
+          <button class="hero-watch-btn" id="hero-watch-btn" onclick="toggleWatchFromHero()">
+            <span id="hero-watch-icon">☆</span>
+            <span id="hero-watch-label">Add to Watchlist</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="chart-tabs">
+        <div class="chart-tab active" data-tab="price" onclick="switchChartTab('price')">Price + EMA</div>
+        <span class="tab-learn" onclick="openTooltip('price')">?</span>
+        <div class="chart-tab" data-tab="rsi" onclick="switchChartTab('rsi')">RSI</div>
+        <span class="tab-learn" onclick="openTooltip('rsi')">?</span>
+        <div class="chart-tab" data-tab="macd" onclick="switchChartTab('macd')">MACD</div>
+        <span class="tab-learn" onclick="openTooltip('macd')">?</span>
+        <div class="chart-tab" data-tab="volume" onclick="switchChartTab('volume')">Volume</div>
+        <span class="tab-learn" onclick="openTooltip('vol')">?</span>
+        <div class="chart-tab all-tab" data-tab="all" onclick="switchChartTab('all')">ALL</div>
+        <div class="tab-spacer"></div>
+        <div class="time-range">
+          <div class="tr-btn" data-range="1m">1M</div>
+          <div class="tr-btn" data-range="3m">3M</div>
+          <div class="tr-btn active" data-range="6m">6M</div>
+          <div class="tr-btn" data-range="1y">1Y</div>
+        </div>
+      </div>
+
+      <div class="charts-container">
+        <div class="chart-wrap" id="wrap-price" style="flex:1">
+          <div class="chart-label">
+            Price History
+            <span class="info-btn" onclick="openTooltip('price')">?</span>
+            <span class="legend-item" style="margin-left:6px"><span class="legend-line" style="background:var(--indigo)"></span><span style="color:var(--indigo)">Price</span></span>
+            <span class="legend-item"><span class="legend-line" style="background:var(--cyan);opacity:.7"></span><span style="color:var(--cyan);opacity:.7">50 EMA</span></span>
+            <span class="legend-item"><span class="legend-line" style="background:#475569;opacity:.6"></span><span style="color:#475569">200 EMA</span></span>
+          </div>
+          <canvas id="price-chart" style="padding-top:22px"></canvas>
+        </div>
+        <div class="chart-wrap" id="wrap-rsi" style="flex:0 0 110px;display:none">
+          <div class="chart-label">RSI (14) <span class="info-btn" onclick="openTooltip('rsi')">?</span>
+            <span style="margin-left:8px;font-size:9px;color:rgba(239,68,68,0.6)">── 70 overbought</span>
+            <span style="margin-left:6px;font-size:9px;color:rgba(16,185,129,0.6)">── 30 oversold</span>
+          </div>
+          <canvas id="rsi-chart" style="padding-top:20px"></canvas>
+        </div>
+        <div class="chart-wrap" id="wrap-macd" style="flex:0 0 100px;display:none">
+          <div class="chart-label">MACD <span class="info-btn" onclick="openTooltip('macd')">?</span></div>
+          <canvas id="macd-chart" style="padding-top:20px"></canvas>
+        </div>
+        <div class="chart-wrap" id="wrap-vol" style="flex:0 0 85px;display:none">
+          <div class="chart-label">Volume <span class="info-btn" onclick="openTooltip('vol')">?</span></div>
+          <canvas id="vol-chart" style="padding-top:20px"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT PANEL -->
+    <aside class="right-panel">
+      <div class="panel-section">
+        <div class="panel-title">RSI Gauge</div>
+        <div class="rsi-gauge-wrap">
+          <svg class="gauge-svg" viewBox="0 0 130 75">
+            <defs>
+              <linearGradient id="gg" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#10b981"/>
+                <stop offset="40%" stop-color="#f59e0b"/>
+                <stop offset="100%" stop-color="#ef4444"/>
+              </linearGradient>
+            </defs>
+            <path d="M12 70 A53 53 0 0 1 118 70" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="9" stroke-linecap="round"/>
+            <path id="gauge-fill" d="M12 70 A53 53 0 0 1 118 70" fill="none" stroke="url(#gg)" stroke-width="9" stroke-linecap="round" stroke-dasharray="166" stroke-dashoffset="124"/>
+            <line id="gauge-needle" x1="65" y1="70" x2="65" y2="26" stroke="white" stroke-width="2" stroke-linecap="round" transform="rotate(-80 65 70)" opacity=".9"/>
+            <circle cx="65" cy="70" r="4" fill="white" opacity=".9"/>
+            <text x="6"  y="74" fill="rgba(16,185,129,.6)"  font-size="8" font-family="JetBrains Mono">0</text>
+            <text x="58" y="18" fill="rgba(255,255,255,.3)"  font-size="7" font-family="JetBrains Mono">50</text>
+            <text x="114" y="74" fill="rgba(239,68,68,.6)"   font-size="8" font-family="JetBrains Mono" text-anchor="end">100</text>
+          </svg>
+          <div class="gauge-value" id="gauge-value" style="color:#10b981">24.8</div>
+          <div class="gauge-sublabel">
+            <span id="gauge-label-text">Oversold</span>
+            <span class="q-btn" onclick="openTooltip('rsi')">?</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div class="panel-title">Key Levels</div>
+        <div class="stat-row">
+          <div class="stat-name">50 EMA <span class="q-btn" onclick="openTooltip('ema')">?</span></div>
+          <div class="stat-value" id="stat-ema50">$381.20</div>
+        </div>
+        <div class="stat-row">
+          <div class="stat-name">200 EMA <span class="q-btn" onclick="openTooltip('ema200')">?</span></div>
+          <div class="stat-value" id="stat-ema200" style="color:#ef4444">$402.40</div>
+        </div>
+        <div class="stat-row">
+          <div class="stat-name">52W High</div>
+          <div class="stat-value" id="stat-high">$468.35</div>
+        </div>
+        <div class="stat-row">
+          <div class="stat-name">52W Low</div>
+          <div class="stat-value" id="stat-low">$344.10</div>
+        </div>
+        <div class="stat-row">
+          <div class="stat-name">MACD <span class="q-btn" onclick="openTooltip('macd')">?</span></div>
+          <div class="stat-value" id="stat-macd">-4.82</div>
+        </div>
+        <div class="stat-row">
+          <div class="stat-name">Volume <span class="q-btn" onclick="openTooltip('vol')">?</span></div>
+          <div class="stat-value" id="stat-vol">18.4M</div>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div class="panel-title">Active Signals</div>
+        <div id="signals-list"></div>
+      </div>
+
+      <div class="panel-section">
+        <div class="panel-title">Fundamentals</div>
+        <div class="fund-grid" id="fund-grid"></div>
+      </div>
+
+      <div class="panel-section">
+        <div class="ai-section" id="ai-conviction" style="display:none"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+  <!-- Layout C: right stats panel (grid column 2) -->
+  <div class="right-panel-c" id="right-panel-c">
+    <div class="panel-section">
+      <div class="panel-title">RSI Gauge</div>
+      <div class="rsi-gauge-wrap">
+        <svg class="gauge-svg" viewBox="0 0 130 75">
+          <defs><linearGradient id="gg3" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#10b981"/><stop offset="40%" stop-color="#f59e0b"/><stop offset="100%" stop-color="#ef4444"/></linearGradient></defs>
+          <path d="M12 70 A53 53 0 0 1 118 70" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="9" stroke-linecap="round"/>
+          <path id="c-gauge-fill" d="M12 70 A53 53 0 0 1 118 70" fill="none" stroke="url(#gg3)" stroke-width="9" stroke-linecap="round" stroke-dasharray="166" stroke-dashoffset="124"/>
+          <line id="c-gauge-needle" x1="65" y1="70" x2="65" y2="26" stroke="white" stroke-width="2" stroke-linecap="round" transform="rotate(-80 65 70)" opacity=".9"/>
+          <circle cx="65" cy="70" r="4" fill="white" opacity=".9"/>
+        </svg>
+        <div class="gauge-value" id="c-gauge-value" style="color:#10b981">24.8</div>
+        <div class="gauge-sublabel"><span id="c-gauge-label">Oversold</span> <span class="q-btn" onclick="openTooltip('rsi')">?</span></div>
+      </div>
+    </div>
+    <div class="panel-section">
+      <div class="panel-title">Key Levels</div>
+      <div class="stat-row"><div class="stat-name">50 EMA <span class="q-btn" onclick="openTooltip('ema')">?</span></div><div class="stat-value" id="c-ema50">$381.20</div></div>
+      <div class="stat-row"><div class="stat-name">200 EMA <span class="q-btn" onclick="openTooltip('ema200')">?</span></div><div class="stat-value" id="c-ema200" style="color:#ef4444">$402.40</div></div>
+      <div class="stat-row"><div class="stat-name">52W High</div><div class="stat-value" id="c-high">$468.35</div></div>
+      <div class="stat-row"><div class="stat-name">52W Low</div><div class="stat-value" id="c-low">$344.10</div></div>
+      <div class="stat-row"><div class="stat-name">MACD <span class="q-btn" onclick="openTooltip('macd')">?</span></div><div class="stat-value" id="c-macd">-4.82</div></div>
+      <div class="stat-row"><div class="stat-name">Volume <span class="q-btn" onclick="openTooltip('vol')">?</span></div><div class="stat-value" id="c-vol">18.4M</div></div>
+    </div>
+    <div class="panel-section">
+      <div class="panel-title">Signals</div>
+      <div id="c-signals"></div>
+    </div>
+    <div class="panel-section">
+      <div class="panel-title">Fundamentals</div>
+      <div class="fund-grid" id="c-fund-grid"></div>
+    </div>
+  </div>
+
+<!-- LEARN TOOLTIP -->
+<div class="tooltip-overlay" id="tooltip-overlay" onclick="closeTooltip(event)">
+  <div class="tooltip-card">
+    <div class="tt-close" onclick="closeTooltipDirect()">✕</div>
+    <div class="tt-icon" id="tt-icon"></div>
+    <div class="tt-title" id="tt-title"></div>
+    <div class="tt-body" id="tt-body"></div>
+    <div class="tt-example" id="tt-example"></div>
+  </div>
+</div>
+
+<script>
+/* ══ Stock data ══ */
+const STOCKS = [
+  // ── Rank 1-4: Score 4 — strongest setups (RSI deeply oversold + 2 signals) ──
+  {ticker:'MSFT',name:'Microsoft Corporation',sector:'Technology',price:358.96,change:2.14,changePct:0.60,rsi:24.8,ema50:381.20,ema200:402.40,high52:468.35,low52:344.10,macd:-4.82,vol:'18.4M',pe:'31.2',mktcap:'$2.67T',signals:['RSI Bounce','MACD Forming'],score:4,verdict:'BUY',conviction:0.62,adjScore:5.2,keyRisk:'Macro tech selloff risk from Iran tensions weighing on growth stocks',keyCatalyst:'Azure AI revenue accelerating — analysts expect Q2 beat on cloud segment'},
+  {ticker:'META',name:'Meta Platforms Inc',sector:'Technology',price:536.38,change:11.20,changePct:2.13,rsi:27.3,ema50:558.00,ema200:580.20,high52:740.91,low52:476.31,macd:-6.10,vol:'22.1M',pe:'25.8',mktcap:'$1.36T',signals:['RSI Bounce','Vol Spike'],score:4,verdict:'BUY',conviction:0.54,adjScore:4.8,keyRisk:'Ad spend could compress if macro deteriorates further in Q2',keyCatalyst:'Threads growth + Llama 4 launch driving renewed institutional buying'},
+  {ticker:'NVDA',name:'Nvidia Corporation',sector:'Technology',price:882.45,change:-12.30,changePct:-1.37,rsi:29.1,ema50:920.00,ema200:798.00,high52:1100.00,low52:455.00,macd:-18.40,vol:'45.2M',pe:'38.1',mktcap:'$2.16T',signals:['RSI Bounce','MACD Forming'],score:4,verdict:'BUY',conviction:0.71,adjScore:5.4,keyRisk:'Export restrictions on H100 to China could cut $4B in revenue',keyCatalyst:'Blackwell demand outpacing supply — data center capex still accelerating'},
+  {ticker:'AMD',name:'Advanced Micro Devices',sector:'Technology',price:101.25,change:-3.10,changePct:-2.97,rsi:26.4,ema50:118.00,ema200:142.00,high52:227.30,low52:96.00,macd:-5.20,vol:'58.3M',pe:'22.4',mktcap:'$163B',signals:['RSI Bounce','Vol Spike'],score:4,verdict:'HOLD',conviction:0.08,adjScore:3.9,keyRisk:'Market share loss to NVIDIA in AI accelerator segment continuing',keyCatalyst:'MI300X gaining enterprise traction — new hyperscaler contracts rumored'},
+  // ── Rank 5-9: Score 3 — solid setups ──
+  {ticker:'UNH',name:'UnitedHealth Group',sector:'Healthcare',price:261.79,change:-5.40,changePct:-2.02,rsi:34.5,ema50:295.00,ema200:341.00,high52:630.73,low52:231.02,macd:-8.50,vol:'9.2M',pe:'17.1',mktcap:'$239B',signals:['RSI Recovery','Vol Spike'],score:3,verdict:'SKIP',conviction:-0.48,adjScore:1.4,keyRisk:'DOJ antitrust investigation into Medicare billing practices — material overhang',keyCatalyst:'Optum Rx renewal cycle could provide earnings floor in H2'},
+  {ticker:'DIS',name:'Walt Disney Company',sector:'Communication',price:88.40,change:-1.20,changePct:-1.34,rsi:31.8,ema50:98.00,ema200:104.00,high52:123.74,low52:83.91,macd:-3.10,vol:'14.5M',pe:'41.2',mktcap:'$161B',signals:['RSI Recovery','MACD Forming'],score:3,verdict:'HOLD',conviction:0.12,adjScore:3.2,keyRisk:'Streaming losses not yet fully reversed — DTC profitability still uncertain',keyCatalyst:'ESPN streaming launch in Q3 + parks revenue recovering post-price hikes'},
+  {ticker:'TSLA',name:'Tesla Inc',sector:'Consumer Disc.',price:248.50,change:-8.20,changePct:-3.19,rsi:28.6,ema50:302.00,ema200:268.00,high52:488.54,low52:138.80,macd:-12.40,vol:'88.4M',pe:'63.2',mktcap:'$795B',signals:['RSI Bounce'],score:3,verdict:'HOLD',conviction:-0.05,adjScore:2.8,keyRisk:'Musk brand damage + BYD price war eroding EV market share globally',keyCatalyst:'FSD v13 robotaxi rollout in Austin could be a significant re-rating catalyst'},
+  {ticker:'BA',name:'Boeing Company',sector:'Industrials',price:162.30,change:2.85,changePct:1.79,rsi:33.2,ema50:178.00,ema200:198.00,high52:267.54,low52:137.00,macd:-4.80,vol:'11.2M',pe:'N/A',mktcap:'$124B',signals:['RSI Recovery','MACD Forming'],score:3,verdict:'HOLD',conviction:0.15,adjScore:3.3,keyRisk:'737 MAX delivery delays + cash burn likely to continue through 2026',keyCatalyst:'Defense backlog at record highs — F-47 contract win adds $20B+ in revenue'},
+  {ticker:'PYPL',name:'PayPal Holdings Inc',sector:'Financials',price:58.90,change:-1.80,changePct:-2.97,rsi:30.4,ema50:70.00,ema200:75.00,high52:90.82,low52:52.68,macd:-3.60,vol:'16.8M',pe:'15.4',mktcap:'$62B',signals:['RSI Bounce'],score:3,verdict:'BUY',conviction:0.38,adjScore:4.1,keyRisk:'Apple Pay and Stripe continuing to erode checkout market share',keyCatalyst:'Venmo monetization + Fastlane checkout adoption accelerating at major retailers'},
+  // ── Rank 10-14: Score 2 — developing setups ──
+  {ticker:'V',name:'Visa Inc',sector:'Financials',price:299.54,change:1.80,changePct:0.60,rsi:37.9,ema50:311.00,ema200:316.00,high52:370.60,low52:295.00,macd:-2.30,vol:'6.8M',pe:'32.5',mktcap:'$623B',signals:['RSI Recovery'],score:2,verdict:'HOLD',conviction:0.22,adjScore:2.4,keyRisk:'Cross-border volume softening if global travel spend decelerates',keyCatalyst:'Strong consumer spending data + new bank partnerships expanding network'},
+  {ticker:'HD',name:'Home Depot Inc',sector:'Consumer',price:323.50,change:-3.10,changePct:-0.95,rsi:32.1,ema50:345.00,ema200:352.00,high52:439.37,low52:320.10,macd:-5.70,vol:'5.3M',pe:'23.4',mktcap:'$321B',signals:['RSI Recovery'],score:2,verdict:'HOLD',conviction:0.10,adjScore:2.1,keyRisk:'Housing market stagnation reducing big-ticket renovation spending',keyCatalyst:'Pro contractor segment growing — SRS Distribution integration ahead of schedule'},
+  {ticker:'AMZN',name:'Amazon.com Inc',sector:'Technology',price:185.40,change:-2.30,changePct:-1.23,rsi:38.5,ema50:202.00,ema200:197.00,high52:242.52,low52:151.61,macd:-3.60,vol:'32.1M',pe:'39.8',mktcap:'$1.97T',signals:['RSI Recovery'],score:2,verdict:'BUY',conviction:0.44,adjScore:3.2,keyRisk:'AWS growth decelerating slightly as Azure gains enterprise cloud share',keyCatalyst:'Advertising revenue + AI/Bedrock upsell driving margin expansion beyond expectations'},
+  {ticker:'GOOGL',name:'Alphabet Inc',sector:'Technology',price:155.80,change:-1.90,changePct:-1.21,rsi:36.2,ema50:172.00,ema200:177.00,high52:207.05,low52:140.53,macd:-4.10,vol:'21.8M',pe:'22.1',mktcap:'$1.93T',signals:['RSI Recovery'],score:2,verdict:'HOLD',conviction:0.18,adjScore:2.3,keyRisk:'DOJ antitrust remedy could force Google to divest Chrome or Android',keyCatalyst:'Gemini integration in Search driving monetization — YouTube Shorts ad load increasing'},
+  {ticker:'JPM',name:'JPMorgan Chase & Co',sector:'Financials',price:212.30,change:3.40,changePct:1.63,rsi:39.8,ema50:225.00,ema200:218.00,high52:280.25,low52:168.00,macd:-2.80,vol:'9.4M',pe:'13.2',mktcap:'$610B',signals:['RSI Recovery'],score:2,verdict:'HOLD',conviction:0.20,adjScore:2.3,keyRisk:'Net interest margin compression if Fed cuts rates faster than expected',keyCatalyst:'Investment banking pipeline recovering — M&A activity rebounding in Q2 2026'},
+  {ticker:'MA',name:'Mastercard Inc',sector:'Financials',price:478.20,change:2.10,changePct:0.44,rsi:40.1,ema50:492.00,ema200:489.00,high52:571.81,low52:415.00,macd:-3.50,vol:'3.2M',pe:'36.8',mktcap:'$437B',signals:['RSI Recovery'],score:2,verdict:'HOLD',conviction:0.25,adjScore:2.5,keyRisk:'Regulatory pressure on interchange fees in EU could spread to US',keyCatalyst:'Cross-border volume recovery + new crypto settlement partnerships'},
+  // ── Rank 15-20: Score 1 — early watch ──
+  {ticker:'AAPL',name:'Apple Inc',sector:'Technology',price:218.25,change:-1.45,changePct:-0.66,rsi:42.3,ema50:228.00,ema200:220.00,high52:260.10,low52:164.08,macd:-1.90,vol:'48.2M',pe:'33.4',mktcap:'$3.29T',signals:['RSI Recovery'],score:1,verdict:'HOLD',conviction:0.05,adjScore:1.1,keyRisk:'iPhone 17 cycle disappointing — China sales down 15% YoY per Counterpoint',keyCatalyst:'Apple Intelligence feature expansion in iOS 19 could drive upgrade cycle'},
+  {ticker:'COST',name:'Costco Wholesale',sector:'Consumer',price:878.60,change:4.20,changePct:0.48,rsi:43.5,ema50:895.00,ema200:870.00,high52:1078.23,low52:703.00,macd:-8.20,vol:'2.8M',pe:'52.1',mktcap:'$390B',signals:['RSI Recovery'],score:1,verdict:'HOLD',conviction:0.18,adjScore:1.2,keyRisk:'Valuation stretched at 52x P/E — limited upside without membership fee hike',keyCatalyst:'Membership renewal rates at record 93% — international expansion accelerating'},
+  {ticker:'WMT',name:'Walmart Inc',sector:'Consumer',price:88.50,change:0.35,changePct:0.40,rsi:44.8,ema50:91.00,ema200:87.00,high52:105.30,low52:56.86,macd:-0.80,vol:'18.6M',pe:'37.2',mktcap:'$711B',signals:['RSI Recovery'],score:1,verdict:'HOLD',conviction:0.14,adjScore:1.1,keyRisk:'Margin pressure from tariffs on imported goods hitting grocery and general merch',keyCatalyst:'Walmart+ subscriber growth + advertising revenue scaling faster than expected'},
+  {ticker:'XOM',name:'Exxon Mobil Corp',sector:'Energy',price:108.25,change:-1.60,changePct:-1.46,rsi:46.1,ema50:114.00,ema200:113.00,high52:126.34,low52:95.77,macd:-2.10,vol:'14.2M',pe:'14.5',mktcap:'$459B',signals:['RSI Recovery'],score:1,verdict:'SKIP',conviction:-0.22,adjScore:0.8,keyRisk:'Oil prices declining on demand concerns — Brent crude below $70 a headwind',keyCatalyst:'Permian Basin output hitting record highs — Pioneer acquisition synergies ahead of schedule'},
+  {ticker:'BAC',name:'Bank of America Corp',sector:'Financials',price:36.80,change:-0.90,changePct:-2.39,rsi:41.5,ema50:40.00,ema200:39.00,high52:48.08,low52:31.58,macd:-0.95,vol:'38.4M',pe:'11.8',mktcap:'$282B',signals:['RSI Recovery'],score:1,verdict:'HOLD',conviction:0.08,adjScore:1.0,keyRisk:'Commercial real estate loan exposure — office portfolio still under stress',keyCatalyst:'Interest rate sensitivity means outsized upside if Fed pivots faster than expected'},
+];
+
+/* ══ Tooltip content ══ */
+const TIPS = {
+  rsi:{icon:'📊',title:'RSI — Relative Strength Index',body:'RSI measures how aggressively a stock has been bought or sold recently, on a 0–100 scale. Below 30 = oversold (sellers exhausted, bounce likely). Above 70 = overbought (buyers may run out of steam).',example:'💡 The signal you want: RSI drops below 30, then starts rising back up — that\'s sellers giving up and buyers stepping back in. Green RSI values in the list mean those stocks are in the oversold zone right now.'},
+  ema:{icon:'📈',title:'50 EMA — Short-Term Trend Line',body:'The 50-day Exponential Moving Average is the average price of the last 50 days, weighted so recent prices count more. Price tends to stretch away from it and snap back — like a rubber band.',example:'💡 Swing trade use: If a stock dips to its 50 EMA and bounces, that\'s often a clean entry. The blue dashed line on the price chart is the 50 EMA.'},
+  ema200:{icon:'📏',title:'200 EMA — Long-Term Trend',body:'The 200-day EMA separates bull markets from bear markets. A stock above it is in an uptrend — the environment favors buyers. Below it = downtrend. Red 200 EMA value means the stock is currently below it (higher risk).',example:'💡 Rule: Only take buy setups on stocks above their 200 EMA when possible. A stock crossing back above it is one of the strongest signals in trading.'},
+  macd:{icon:'🌊',title:'MACD — Momentum Indicator',body:'MACD compares short-term vs. long-term price momentum. When the MACD line crosses above its signal line, momentum just shifted bullish. Negative MACD = still trending down, but watch for the crossover.',example:'💡 Combined signal: RSI bounce + MACD crossover at the same time = two independent indicators agreeing a reversal is starting. Much stronger than either alone.'},
+  vol:{icon:'📦',title:'Volume — Conviction Check',body:'Volume tells you how many shares traded. High volume on a price bounce (1.5× average or more) means institutions and large funds are behind the move. Low volume bounces fail far more often.',example:'💡 Filter: Always check if a bounce happened on high volume. A 10% bounce on 3× normal volume is far more reliable than the same move on half-normal volume. Volume = conviction behind the move.'},
+  price:{icon:'💹',title:'Price Chart + EMA Overlay',body:'The main chart shows 6 months of daily closing prices. The dashed lines are the 50 EMA (blue) and 200 EMA (gray). Watching where price sits relative to these tells you the trend instantly.',example:'💡 Read it fast: Price above both lines = uptrend intact. Price dipping to the 50 EMA and bouncing = potential entry. Price below both = wait for strength before buying.'},
+};
+
+/* ══ Watchlist (localStorage) ══ */
+function loadWL(){ try{ return JSON.parse(localStorage.getItem('swingscan_wl')||'[]'); }catch(e){ return []; } }
+function saveWL(wl){ localStorage.setItem('swingscan_wl',JSON.stringify(wl)); }
+
+function isWatching(ticker){ return loadWL().some(w=>w.ticker===ticker); }
+
+function toggleWatch(ticker){
+  let wl = loadWL();
+  const idx = wl.findIndex(w=>w.ticker===ticker);
+  const stock = STOCKS.find(s=>s.ticker===ticker);
+  if(idx>=0){
+    wl.splice(idx,1);
+  } else {
+    wl.push({ticker, priceAtAdd: stock.price, dateAdded: new Date().toISOString().split('T')[0]});
+  }
+  saveWL(wl);
+  renderSidebar();
+  renderWatchlist();
+  updateWatchBtnState(ticker);
+  updateWLCount();
+}
+
+function toggleWatchFromHero(){
+  toggleWatch(STOCKS[activeIdx].ticker);
+}
+
+function updateWatchBtnState(ticker){
+  const watching = isWatching(ticker);
+  const btn = document.getElementById('hero-watch-btn');
+  const icon = document.getElementById('hero-watch-icon');
+  const label = document.getElementById('hero-watch-label');
+  if(!btn) return;
+  if(watching){
+    btn.classList.add('watching');
+    icon.textContent = '★';
+    label.textContent = 'Watching';
+  } else {
+    btn.classList.remove('watching');
+    icon.textContent = '☆';
+    label.textContent = 'Add to Watchlist';
+  }
+}
+
+function updateWLCount(){
+  const wl = loadWL();
+  document.getElementById('wl-count').textContent = wl.length;
+  updateProfileBadge();
+}
+
+function renderWatchlist(){
+  const wl = loadWL();
+  const view = document.getElementById('watchlist-view');
+  updateWLCount();
+  if(wl.length===0){
+    view.innerHTML = `<div class="watchlist-empty"><div class="wl-icon">☆</div><div>No stocks watched yet.</div><div style="font-size:10px;opacity:.6">Click ☆ on any stock card<br>or the button in the chart header.</div></div>`;
+    return;
+  }
+  view.innerHTML = wl.map(item=>{
+    const stock = STOCKS.find(s=>s.ticker===item.ticker);
+    const cur = stock ? stock.price : item.priceAtAdd;
+    const pct = ((cur - item.priceAtAdd)/item.priceAtAdd*100);
+    const pos = pct >= 0;
+    const barW = Math.min(Math.abs(pct)*4, 100);
+    const barColor = pos ? '#10b981' : '#ef4444';
+    return `<div class="wl-card" onclick="selectByTicker('${item.ticker}')">
+      <div class="wl-row1">
+        <span class="wl-ticker">${item.ticker}</span>
+        <button class="wl-remove" onclick="event.stopPropagation();toggleWatch('${item.ticker}')" title="Remove">✕</button>
+      </div>
+      <div class="wl-row2">
+        <div class="wl-prices">
+          <div class="wl-current">$${cur.toFixed(2)}</div>
+          <div class="wl-add-price">Added @ $${item.priceAtAdd.toFixed(2)}</div>
+        </div>
+        <div class="wl-change">
+          <div class="wl-pct ${pos?'pos':'neg'}">${pos?'+':''}${pct.toFixed(2)}%</div>
+          <div class="wl-date">Since ${item.dateAdded}</div>
+        </div>
+      </div>
+      <div class="wl-bar"><div class="wl-bar-fill" style="width:${barW}%;background:${barColor}"></div></div>
+    </div>`;
+  }).join('');
+}
+
+/* ══ Tab switching ══ */
+let currentTab = 'setups';
+function switchTab(tab){
+  currentTab = tab;
+  document.getElementById('tab-setups').classList.toggle('active', tab==='setups');
+  document.getElementById('tab-watchlist').classList.toggle('active', tab==='watchlist');
+  document.getElementById('stock-list').style.display = tab==='setups'?'block':'none';
+  const wlView = document.getElementById('watchlist-view');
+  if(tab==='watchlist'){
+    wlView.style.display = 'block';
+    renderWatchlist();
+  } else {
+    wlView.style.display = 'none';
+  }
+}
+
+/* ══ Chart data ══ */
+function generateData(stock, days=126){
+  const prices=[],e50=[],e200=[],rsiV=[],macdV=[],sigV=[],volV=[];
+  let p = stock.price*1.38;
+  for(let i=0;i<days;i++){
+    const n=(Math.random()-.5)*0.024;
+    const t=-0.0022+(i>days-8?0.006:0);
+    p=p*(1+t+n);
+    prices.push(+p.toFixed(2));
+    const a50=2/51,a200=2/201;
+    e50.push(+(i===0?p:e50[i-1]*(1-a50)+p*a50).toFixed(2));
+    e200.push(+(i===0?p*1.06:e200[i-1]*(1-a200)+p*a200).toFixed(2));
+    const rv=Math.max(15,Math.min(80, 62-i/days*40+(Math.random()-.5)*8+(i>days-6?5:0)));
+    rsiV.push(+rv.toFixed(1));
+    const mv=-2-(i/days)*6+(Math.random()-.5)*1.8+(i>days-6?1.2:0);
+    macdV.push(+mv.toFixed(2));
+    sigV.push(+(mv+0.5+(Math.random()-.5)*.4).toFixed(2));
+    volV.push(Math.round(8e6+Math.random()*10e6+(i>days-10?6e6:0)));
+  }
+  return{prices,e50,e200,rsiV,macdV,sigV,volV};
+}
+
+function genLabels(days=126){
+  const lb=[]; const d=new Date('2026-03-30');
+  for(let i=days-1;i>=0;i--){ const dd=new Date(d); dd.setDate(dd.getDate()-i); lb.push(dd.toLocaleDateString('en-US',{month:'short',day:'numeric'})); }
+  return lb;
+}
+Chart.defaults.color='rgba(148,163,184,0.6)';
+Chart.defaults.font.family="'JetBrains Mono',monospace";
+Chart.defaults.font.size=9;
+
+const RANGE_DAYS={
+  '1m':21,
+  '3m':63,
+  '6m':126,
+  '1y':252,
+};
+let currentRange='6m';
+
+let charts={};
+function mkGrad(ctx,c1,c2){ const g=ctx.createLinearGradient(0,0,0,200); g.addColorStop(0,c1); g.addColorStop(1,c2); return g; }
+function baseOpts(extraY={}){
+  return {responsive:true,maintainAspectRatio:false,animation:{duration:550,easing:'easeInOutQuart'},interaction:{mode:'index',intersect:false},
+    plugins:{legend:{display:false},tooltip:{backgroundColor:'rgba(10,12,26,0.95)',borderColor:'rgba(99,102,241,0.4)',borderWidth:1,titleColor:'#a5b4fc',bodyColor:'rgba(255,255,255,0.7)',padding:10,cornerRadius:10}},
+    scales:{x:{grid:{color:'rgba(255,255,255,0.04)',drawTicks:false},ticks:{maxTicksLimit:6,maxRotation:0},border:{color:'rgba(255,255,255,0.08)'}},y:{grid:{color:'rgba(255,255,255,0.04)',drawTicks:false},border:{color:'rgba(255,255,255,0.08)'},position:'right',...extraY}}};
+}
+
+function initCharts(stock){
+  const days=RANGE_DAYS[currentRange]||126;
+  const d=generateData(stock,days);
+  const labels=genLabels(days);
+  const tc=getThemeColors();
+  Object.values(charts).forEach(c=>c.destroy()); charts={};
+  const pc=document.getElementById('price-chart').getContext('2d');
+  const pg=mkGrad(pc,tc.chartGrad1,tc.chartGrad2);
+  charts.price=new Chart(pc,{type:'line',data:{labels,datasets:[
+    {label:'Price',data:d.prices,borderColor:tc.chartLine,borderWidth:2,backgroundColor:pg,fill:true,tension:0.3,pointRadius:0,pointHoverRadius:4},
+    {label:'50 EMA',data:d.e50,borderColor:tc.cyan+'bb',borderWidth:1.5,borderDash:[5,4],fill:false,tension:0.4,pointRadius:0},
+    {label:'200 EMA',data:d.e200,borderColor:'rgba(71,85,105,0.55)',borderWidth:1.5,borderDash:[8,5],fill:false,tension:0.4,pointRadius:0},
+  ]},options:baseOpts()});
+
+  const rc=document.getElementById('rsi-chart').getContext('2d');
+  charts.rsi=new Chart(rc,{type:'line',data:{labels,datasets:[
+    {label:'RSI',data:d.rsiV,borderColor:tc.rsiLine,borderWidth:2,fill:false,tension:0.4,pointRadius:0,pointHoverRadius:3}
+  ]},options:{...baseOpts({min:0,max:100,ticks:{callback:v=>v===30||v===70?v:''}}),
+    plugins:{...baseOpts().plugins,annotation:{}}}});
+
+  const mc=document.getElementById('macd-chart').getContext('2d');
+  charts.macd=new Chart(mc,{type:'bar',data:{labels,datasets:[
+    {label:'Hist',data:d.macdV.map((v,i)=>v-d.sigV[i]),backgroundColor:d.macdV.map((v,i)=>v>d.sigV[i]?'rgba(16,185,129,0.5)':'rgba(239,68,68,0.4)'),borderRadius:1},
+    {label:'MACD',data:d.macdV,type:'line',borderColor:tc.macdLine,borderWidth:1.5,fill:false,tension:0.4,pointRadius:0},
+    {label:'Signal',data:d.sigV,type:'line',borderColor:'#f472b6',borderWidth:1.5,borderDash:[4,3],fill:false,tension:0.4,pointRadius:0},
+  ]},options:baseOpts()});
+
+  const vc=document.getElementById('vol-chart').getContext('2d');
+  const avg=d.volV.reduce((a,b)=>a+b,0)/d.volV.length;
+  const volAccent=`rgba(${tc.particle},0.5)`;
+  const volBase=`rgba(${tc.particle},0.28)`;
+  charts.vol=new Chart(vc,{type:'bar',data:{labels,datasets:[
+    {label:'Vol',data:d.volV,backgroundColor:d.volV.map(v=>v>avg*1.4?'rgba(245,158,11,0.6)':volBase),borderRadius:1}
+  ]},options:{...baseOpts(),scales:{x:{grid:{display:false},ticks:{maxTicksLimit:6},border:{color:'rgba(255,255,255,0.08)'}},y:{grid:{color:'rgba(255,255,255,0.04)'},position:'right',ticks:{callback:v=>(v/1e6).toFixed(0)+'M'},border:{color:'rgba(255,255,255,0.08)'}}}}});
+}
+
+/* ══ Gauge ══ */
+function updateGauge(rsi){
+  const total=166, offset=total-(rsi/100)*total;
+  document.getElementById('gauge-fill').setAttribute('stroke-dashoffset',offset);
+  document.getElementById('gauge-needle').setAttribute('transform',`rotate(${-90+(rsi/100)*180} 65 70)`);
+  const color=rsi<30?'#10b981':rsi<50?'#f59e0b':'#ef4444';
+  document.getElementById('gauge-fill').style.stroke=color;
+  document.getElementById('gauge-value').style.color=color;
+  document.getElementById('gauge-value').textContent=rsi.toFixed(1);
+  document.getElementById('gauge-label-text').textContent=rsi<30?'Oversold':rsi<50?'Neutral':'Overbought';
+}
+
+/* ══ Render sidebar ══ */
+let activeIdx=0;
+function renderSidebar(){
+  document.getElementById('setups-count').textContent=STOCKS.length;
+  document.getElementById('stock-list').innerHTML=STOCKS.map((s,i)=>`
+    <div class="stock-card ${i===activeIdx?'active':''}" onclick="selectStock(${i})">
+      <div class="card-top">
+        <span class="card-ticker">${s.ticker}</span>
+        <div class="card-right-top">
+          <span class="card-price">$${s.price.toFixed(2)}</span>
+          <button class="watch-btn ${isWatching(s.ticker)?'watching':''}" onclick="event.stopPropagation();toggleWatch('${s.ticker}')" title="${isWatching(s.ticker)?'Remove from watchlist':'Add to watchlist'}">${isWatching(s.ticker)?'★':'☆'}</button>
+        </div>
+      </div>
+      <div class="card-bottom">
+        <span class="card-name">${s.name.split(' ').slice(0,2).join(' ')}</span>
+        <span class="card-rsi ${s.rsi<32?'rsi-hot':'rsi-warm'}">RSI ${s.rsi}</span>
+      </div>
+      <div class="card-score">${[1,2,3,4,5].map(n=>`<div class="pip ${n<=(s.adjScore||s.score)?'on':''}"></div>`).join('')}</div>
+      ${s.verdict?`<div class="conv-bar-wrap">
+        <span class="verdict-badge ${s.verdict==='BUY'?'vb-buy':s.verdict==='SKIP'?'vb-skip':'vb-hold'}">${s.verdict}</span>
+        <div class="conv-bar-track"><div class="conv-bar-fill ${s.conviction>=0?'pos':'neg'}" style="width:${Math.abs(s.conviction||0)*100}%"></div></div>
+        <span class="conv-label">${s.conviction>=0?'+':''}${((s.conviction||0)*100).toFixed(0)}%</span>
+      </div>`:''}
+    </div>`).join('');
+}
+
+/* ══ Right panel ══ */
+function renderRightPanel(s){
+  const allSigs=['RSI Bounce','RSI Recovery','MACD Cross','Vol Spike','Golden Cross'];
+  document.getElementById('signals-list').innerHTML=allSigs.map(sig=>{
+    let status,cls;
+    if(s.signals.includes(sig)){status='ACTIVE';cls='ss-active';}
+    else if(sig==='MACD Cross'&&s.macd>-6){status='FORMING';cls='ss-forming';}
+    else{status='—';cls='ss-off';}
+    const dotColor=cls==='ss-active'?'#10b981':cls==='ss-forming'?'#f59e0b':'rgba(255,255,255,0.15)';
+    return `<div class="signal-status-item"><div class="ss-name"><div class="ss-dot" style="background:${dotColor}"></div>${sig}</div><div class="ss-badge ${cls}">${status}</div></div>`;
+  }).join('');
+  document.getElementById('fund-grid').innerHTML=`
+    <div class="fund-item"><div class="fund-label">Market Cap</div><div class="fund-value">${s.mktcap}</div></div>
+    <div class="fund-item"><div class="fund-label">P/E Ratio</div><div class="fund-value">${s.pe}</div></div>
+    <div class="fund-item"><div class="fund-label">Sector</div><div class="fund-value" style="font-size:11px">${s.sector}</div></div>
+    <div class="fund-item"><div class="fund-label">Adj Score</div><div class="fund-value" style="color:var(--indigo)">${(s.adjScore||s.score).toFixed(1)}</div></div>`;
+
+  // AI Conviction section
+  const aiEl = document.getElementById('ai-conviction');
+  if(aiEl && s.verdict){
+    const vCls = s.verdict==='BUY'?'vb-buy':s.verdict==='SKIP'?'vb-skip':'vb-hold';
+    const convPct = ((s.conviction||0)*100).toFixed(0);
+    aiEl.innerHTML=`
+      <div class="ai-section-title">🤖 AI Conviction</div>
+      <div class="ai-verdict-row">
+        <span class="verdict-badge ${vCls}">${s.verdict}</span>
+        <div class="conv-bar-track" style="flex:1;margin:0 8px"><div class="conv-bar-fill ${(s.conviction||0)>=0?'pos':'neg'}" style="width:${Math.abs(s.conviction||0)*100}%"></div></div>
+        <span style="font-size:11px;color:rgba(255,255,255,0.5)">${convPct>=0?'+':''}${convPct}%</span>
+      </div>
+      <div class="ai-risk-label">Key Risk</div>
+      <div class="ai-risk-text" style="color:rgba(239,68,68,0.8);margin-bottom:6px">${s.keyRisk||'—'}</div>
+      <div class="ai-risk-label">Key Catalyst</div>
+      <div class="ai-catalyst-text">${s.keyCatalyst||'—'}</div>`;
+    aiEl.style.display='block';
+  } else if(aiEl){
+    aiEl.style.display='none';
+  }
+}
+
+/* ══ Select stock ══ */
+function selectStock(idx){
+  activeIdx=idx;
+  const s=STOCKS[idx];
+  renderSidebar();
+  document.getElementById('hero-ticker').textContent=s.ticker;
+  document.getElementById('hero-name').textContent=`${s.name} · ${s.sector}`;
+  document.getElementById('hero-price').textContent='$'+s.price.toFixed(2);
+  const pos=s.change>=0;
+  const hc=document.getElementById('hero-change');
+  hc.textContent=`${pos?'▲':'▼'} ${pos?'+':''}${s.change.toFixed(2)} (${pos?'+':''}${s.changePct.toFixed(2)}%)`;
+  hc.className=`hero-change ${pos?'change-pos':'change-neg'}`;
+  document.getElementById('hero-signals').innerHTML=s.signals.map((sig,i)=>`<span class="signal-pill ${i===0?'sp-green':i===1?'sp-blue':'sp-amber'}">${sig}</span>`).join('');
+  animV('stat-ema50','$'+s.ema50.toFixed(2));
+  const e200El=document.getElementById('stat-ema200');
+  animV('stat-ema200','$'+s.ema200.toFixed(2));
+  e200El.style.color=s.price<s.ema200?'#ef4444':'#10b981';
+  animV('stat-high','$'+s.high52.toFixed(2));
+  animV('stat-low','$'+s.low52.toFixed(2));
+  animV('stat-macd',s.macd.toFixed(2));
+  animV('stat-vol',s.vol);
+  updateGauge(s.rsi);
+  renderRightPanel(s);
+  updateWatchBtnState(s.ticker);
+  initCharts(s);
+}
+
+function selectByTicker(ticker){
+  const idx=STOCKS.findIndex(s=>s.ticker===ticker);
+  if(idx>=0){ switchTab('setups'); selectStock(idx); }
+}
+
+function animV(id,val){ const el=document.getElementById(id); el.classList.remove('counting'); void el.offsetWidth; el.textContent=val; el.classList.add('counting'); }
+
+/* ══ Chart tab switching ══ */
+function switchChartTab(tab){
+  // Update active tab styling
+  document.querySelectorAll('.chart-tab').forEach(t => t.classList.remove('active'));
+  const activeEl = document.querySelector(`.chart-tab[data-tab="${tab}"]`);
+  if(activeEl) activeEl.classList.add('active');
+
+  const isAll = tab === 'all';
+  const showRsi  = tab === 'rsi'    || isAll;
+  const showMacd = tab === 'macd'   || isAll;
+  const showVol  = tab === 'volume' || isAll;
+
+  const wPrice = document.getElementById('wrap-price');
+  const wRsi   = document.getElementById('wrap-rsi');
+  const wMacd  = document.getElementById('wrap-macd');
+  const wVol   = document.getElementById('wrap-vol');
+
+  // In ALL mode each chart gets a fixed height so they're all comfortably readable + scrollable
+  if(isAll){
+    wPrice.style.flex = '0 0 240px';
+    wRsi.style.flex   = '0 0 160px';
+    wMacd.style.flex  = '0 0 160px';
+    wVol.style.flex   = '0 0 140px';
+  } else {
+    wPrice.style.flex = '1';
+    wRsi.style.flex   = '0 0 110px';
+    wMacd.style.flex  = '0 0 100px';
+    wVol.style.flex   = '0 0 85px';
+  }
+  wRsi.style.display  = showRsi  ? 'flex' : 'none';
+  wMacd.style.display = showMacd ? 'flex' : 'none';
+  wVol.style.display  = showVol  ? 'flex' : 'none';
+
+  const stock = STOCKS[activeIdx];
+  if(stock) setTimeout(() => initCharts(stock), 30);
+}
+
+/* ══ Tooltips (ONLY triggered by ? buttons) ══ */
+function openTooltip(key){
+  const t=TIPS[key]; if(!t) return;
+  document.getElementById('tt-icon').textContent=t.icon;
+  document.getElementById('tt-title').textContent=t.title;
+  document.getElementById('tt-body').textContent=t.body;
+  document.getElementById('tt-example').innerHTML=t.example;
+  document.getElementById('tooltip-overlay').classList.add('open');
+}
+function closeTooltip(e){ if(e.target===document.getElementById('tooltip-overlay')) closeTooltipDirect(); }
+function closeTooltipDirect(){ document.getElementById('tooltip-overlay').classList.remove('open'); }
+
+/* ══ Chart tabs ══ */
+document.querySelectorAll('.chart-tab').forEach(t=>t.addEventListener('click',()=>{
+  document.querySelectorAll('.chart-tab').forEach(x=>x.classList.remove('active'));
+  t.classList.add('active');
+}));
+document.querySelectorAll('.tr-btn').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.tr-btn').forEach(x=>x.classList.remove('active'));
+  b.classList.add('active');
+  currentRange=b.dataset.range;
+  initCharts(STOCKS[activeIdx]);
+}));
+
+/* ══ Search ══ */
+document.getElementById('search-input').addEventListener('input',e=>{
+  const q=e.target.value.toUpperCase();
+  if(!q) return;
+  const idx=STOCKS.findIndex(s=>s.ticker.startsWith(q)||s.name.toUpperCase().includes(q));
+  if(idx>=0) selectStock(idx);
+});
+
+/* ══ Canvas background — hot pink ══ */
+(()=>{
+  const c=document.getElementById('bg-canvas'),ctx=c.getContext('2d');
+  let W,H;
+  const paint=()=>{
+    W=c.width=innerWidth; H=c.height=innerHeight;
+    ctx.fillStyle='#e8005a'; ctx.fillRect(0,0,W,H);
+    // subtle diagonal hatching for texture
+    ctx.strokeStyle='rgba(195,0,60,0.22)'; ctx.lineWidth=1;
+    for(let x=-H;x<W+H;x+=36){
+      ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x+H,H); ctx.stroke();
+    }
+  };
+  paint(); addEventListener('resize',paint);
+})();
+
+
+/* ══ Cursor glow ══ */
+document.addEventListener('mousemove',e=>{ const g=document.getElementById('cursor-glow'); g.style.left=e.clientX+'px'; g.style.top=e.clientY+'px'; });
+
+/* ══ Date ══ */
+document.getElementById('live-date').textContent=new Date('2026-03-30').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+
+/* ══ Profile ══ */
+function loadProfile(){ try{ return JSON.parse(localStorage.getItem('swingscan_profile')||'{}'); }catch(e){ return {}; } }
+function saveProfile(p){ localStorage.setItem('swingscan_profile', JSON.stringify(p)); }
+
+function getProfileInitial(){
+  const p = loadProfile();
+  return (p.name || 'S')[0].toUpperCase();
+}
+
+function updateProfileBadge(){
+  const wl = loadWL();
+  const count = wl.length;
+  const el = document.getElementById('profile-wl-count');
+  if(el) el.textContent = count;
+  // Also sync header avatar initial
+  const init = getProfileInitial();
+  const av = document.getElementById('profile-avatar-icon');
+  if(av) av.textContent = init;
+  const pdAv = document.getElementById('pd-avatar');
+  if(pdAv) pdAv.textContent = init;
+}
+
+function renderProfileDropdown(){
+  const wl = loadWL();
+  const listEl = document.getElementById('pd-fav-list');
+  if(!listEl) return;
+  if(wl.length === 0){
+    listEl.innerHTML = '<div class="pd-empty"><div class="pd-empty-icon">☆</div>No favorites yet — star any stock to save it</div>';
+    return;
+  }
+  listEl.innerHTML = wl.map(item => {
+    const stock = STOCKS.find(s => s.ticker === item.ticker);
+    const cur = stock ? stock.price : item.priceAtAdd;
+    const pct = ((cur - item.priceAtAdd) / item.priceAtAdd * 100);
+    const pos = pct >= 0;
+    return `<div class="pd-fav-item" onclick="selectByTicker('${item.ticker}');closeProfile()">
+      <span class="pd-fav-ticker">${item.ticker}</span>
+      <span class="pd-fav-name">${stock ? stock.name.split(' ').slice(0,2).join(' ') : ''}</span>
+      <span class="pd-fav-pct ${pos?'pos':'neg'}">${pos?'+':''}${pct.toFixed(1)}%</span>
+    </div>`;
+  }).join('');
+}
+
+let _profileOpen = false;
+function toggleProfile(){
+  _profileOpen = !_profileOpen;
+  const dd = document.getElementById('profile-dropdown');
+  if(_profileOpen){
+    renderProfileDropdown();
+    // Position below the profile button
+    const btn = document.getElementById('profile-btn');
+    const r = btn.getBoundingClientRect();
+    dd.style.top = (r.bottom + 8) + 'px';
+    dd.style.right = (window.innerWidth - r.right) + 'px';
+    dd.style.left = 'auto';
+    dd.classList.add('open');
+    // close on outside click
+    setTimeout(()=>document.addEventListener('click', _closeProfileOnOutside), 0);
+  } else {
+    dd.classList.remove('open');
+    document.removeEventListener('click', _closeProfileOnOutside);
+  }
+}
+function closeProfile(){
+  _profileOpen = false;
+  const dd = document.getElementById('profile-dropdown');
+  if(dd) dd.classList.remove('open');
+  document.removeEventListener('click', _closeProfileOnOutside);
+}
+function _closeProfileOnOutside(e){
+  const btn = document.getElementById('profile-btn');
+  if(btn && !btn.contains(e.target)) closeProfile();
+}
+
+function getThemeColors(){
+  return { indigo:'#6366f1', cyan:'#06b6d4', chartLine:'#6366f1', chartGrad1:'rgba(99,102,241,0.35)', chartGrad2:'rgba(99,102,241,0)', rsiLine:'#a78bfa', macdLine:'#38bdf8' };
+}
+
+/* ══ Extended selectStock to update all panel variants ══ */
+const _origSelectStock = selectStock;
+selectStock = function(idx){
+  _origSelectStock(idx);
+  const s = STOCKS[idx];
+  // Update Layout B sidebar stats
+  updateAltGauge('sb',s.rsi);
+  safeSet('sb-ema50','$'+s.ema50.toFixed(0));
+  const sb200=document.getElementById('sb-ema200'); if(sb200){sb200.textContent='$'+s.ema200.toFixed(0);sb200.style.color=s.price<s.ema200?'#ef4444':'#10b981';}
+  safeSet('sb-high','$'+s.high52.toFixed(0));
+  safeSet('sb-low','$'+s.low52.toFixed(0));
+  safeSet('sb-macd',s.macd.toFixed(2));
+  safeSet('sb-vol',s.vol);
+  // sb-signals
+  const sbSig=document.getElementById('sb-signals');
+  if(sbSig) sbSig.innerHTML=s.signals.map(sig=>`<div class="sb-sig-row"><span style="font-size:11px;color:rgba(255,255,255,.65)">${sig}</span><span class="ss-badge ss-active">ACTIVE</span></div>`).join('') + (s.signals.length===0?'<div style="font-size:11px;color:var(--muted)">None today</div>':'');
+  // Update Layout C panel
+  updateAltGauge('c',s.rsi);
+  safeSet('c-ema50','$'+s.ema50.toFixed(2));
+  const c200=document.getElementById('c-ema200'); if(c200){c200.textContent='$'+s.ema200.toFixed(2);c200.style.color=s.price<s.ema200?'#ef4444':'#10b981';}
+  safeSet('c-high','$'+s.high52.toFixed(2));
+  safeSet('c-low','$'+s.low52.toFixed(2));
+  safeSet('c-macd',s.macd.toFixed(2));
+  safeSet('c-vol',s.vol);
+  const cSig=document.getElementById('c-signals');
+  if(cSig) cSig.innerHTML=document.getElementById('signals-list').innerHTML;
+  const cFund=document.getElementById('c-fund-grid');
+  if(cFund) cFund.innerHTML=document.getElementById('fund-grid').innerHTML;
+  // update top strip active state
+  document.querySelectorAll('.strip-card').forEach((c,i)=>c.classList.toggle('active',i===idx));
+};
+
+function updateAltGauge(prefix, rsi){
+  const fill=document.getElementById(prefix+'-gauge-fill');
+  const needle=document.getElementById(prefix+'-gauge-needle');
+  const val=document.getElementById(prefix+'-gauge-value');
+  const lbl=document.getElementById(prefix+'-gauge-label');
+  if(!fill) return;
+  const total=166, offset=total-(rsi/100)*total;
+  fill.setAttribute('stroke-dashoffset',offset);
+  needle.setAttribute('transform',`rotate(${-90+(rsi/100)*180} 65 70)`);
+  const color=rsi<30?'#10b981':rsi<50?'#f59e0b':'#ef4444';
+  fill.style.stroke=color;
+  if(val){val.style.color=color;val.textContent=rsi.toFixed(1);}
+  if(lbl) lbl.textContent=rsi<30?'Oversold':rsi<50?'Neutral':'Overbought';
+}
+
+function safeSet(id,val){ const el=document.getElementById(id); if(el) el.textContent=val; }
+
+/* ══ Init ══ */
+window._particleColor = '99,102,241';
+renderSidebar();
+renderWatchlist();
+updateWLCount();
+updateProfileBadge();
+selectStock(0);
+</script>
+<!-- Profile dropdown — lives on body to escape header backdrop-filter stacking context -->
+<div class="profile-dropdown" id="profile-dropdown">
+  <div class="pd-header">
+    <div class="pd-avatar" id="pd-avatar">S</div>
+    <div class="pd-info">
+      <div class="pd-name" id="pd-name">Trader Profile</div>
+      <div class="pd-sub">SwingScan · S&amp;P 500</div>
+      <div class="pd-autosave">Auto-saving favorites</div>
+    </div>
+  </div>
+  <div class="pd-section">Saved Favorites</div>
+  <div class="pd-fav-list" id="pd-fav-list">
+    <div class="pd-empty"><div class="pd-empty-icon">☆</div>No favorites yet — star any stock to save it</div>
+  </div>
+  <div class="pd-footer">Favorites persist across sessions · Powered by localStorage</div>
+</div>
+</body>
+</html>
