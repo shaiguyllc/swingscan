@@ -649,7 +649,28 @@ function updateWLCount(){
   updateProfileBadge();
 }
 
-function renderWatchlist(){
+/* ══ Live price cache ══ */
+const _liveCache = {};
+
+async function fetchLivePrice(ticker){
+  if(_liveCache[ticker] && Date.now()-_liveCache[ticker].ts < 60000) return _liveCache[ticker].price;
+  try{
+    const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${ticker}?interval=1d&range=1d`,{headers:{'Accept':'application/json'}});
+    const d = await r.json();
+    const price = d?.chart?.result?.[0]?.meta?.regularMarketPrice;
+    if(price){ _liveCache[ticker]={price,ts:Date.now()}; return price; }
+  }catch(e){}
+  // fallback: try cors proxy
+  try{
+    const r2 = await fetch(`https://query2.finance.yahoo.com/v8/finance/chart/${ticker}?interval=1d&range=1d`);
+    const d2 = await r2.json();
+    const price2 = d2?.chart?.result?.[0]?.meta?.regularMarketPrice;
+    if(price2){ _liveCache[ticker]={price:price2,ts:Date.now()}; return price2; }
+  }catch(e){}
+  return null;
+}
+
+async function renderWatchlist(){
   const wl = loadWL();
   const view = document.getElementById('watchlist-view');
   updateWLCount();
@@ -657,31 +678,46 @@ function renderWatchlist(){
     view.innerHTML = `<div class="watchlist-empty"><div class="wl-icon">☆</div><div>No stocks watched yet.</div><div style="font-size:10px;opacity:.6">Click ☆ on any stock card<br>or the button in the chart header.</div></div>`;
     return;
   }
-  view.innerHTML = wl.map(item=>{
-    const stock = STOCKS.find(s=>s.ticker===item.ticker);
-    const cur = stock ? stock.price : item.priceAtAdd;
-    const pct = ((cur - item.priceAtAdd)/item.priceAtAdd*100);
-    const pos = pct >= 0;
-    const barW = Math.min(Math.abs(pct)*4, 100);
-    const barColor = pos ? '#10b981' : '#ef4444';
-    return `<div class="wl-card" onclick="selectByTicker('${item.ticker}')">
+  // Show skeleton while loading
+  view.innerHTML = wl.map(item=>`
+    <div class="wl-card" id="wlc-${item.ticker}" onclick="selectByTicker('${item.ticker}')">
       <div class="wl-row1">
         <span class="wl-ticker">${item.ticker}</span>
         <button class="wl-remove" onclick="event.stopPropagation();toggleWatch('${item.ticker}')" title="Remove">✕</button>
       </div>
       <div class="wl-row2">
         <div class="wl-prices">
-          <div class="wl-current">$${cur.toFixed(2)}</div>
+          <div class="wl-current" id="wlp-${item.ticker}" style="opacity:.4">Loading…</div>
           <div class="wl-add-price">Added @ $${item.priceAtAdd.toFixed(2)}</div>
         </div>
         <div class="wl-change">
-          <div class="wl-pct ${pos?'pos':'neg'}">${pos?'+':''}${pct.toFixed(2)}%</div>
+          <div class="wl-pct" id="wlpct-${item.ticker}" style="opacity:.4">—</div>
           <div class="wl-date">Since ${item.dateAdded}</div>
         </div>
       </div>
-      <div class="wl-bar"><div class="wl-bar-fill" style="width:${barW}%;background:${barColor}"></div></div>
-    </div>`;
-  }).join('');
+      <div class="wl-bar"><div class="wl-bar-fill" id="wlbar-${item.ticker}" style="width:0%;background:#10b981"></div></div>
+    </div>`).join('');
+
+  // Fetch live prices in parallel
+  await Promise.all(wl.map(async item=>{
+    const stock = STOCKS.find(s=>s.ticker===item.ticker);
+    let livePrice = await fetchLivePrice(item.ticker);
+    if(!livePrice) livePrice = stock ? stock.price : item.priceAtAdd;
+    const pct = ((livePrice - item.priceAtAdd)/item.priceAtAdd*100);
+    const pos = pct >= 0;
+    const barW = Math.min(Math.abs(pct)*4, 100);
+    const barColor = pos ? '#10b981' : '#ef4444';
+    const priceEl = document.getElementById(`wlp-${item.ticker}`);
+    const pctEl = document.getElementById(`wlpct-${item.ticker}`);
+    const barEl = document.getElementById(`wlbar-${item.ticker}`);
+    if(priceEl){ priceEl.textContent = `$${livePrice.toFixed(2)}`; priceEl.style.opacity='1'; }
+    if(pctEl){
+      pctEl.textContent = `${pos?'+':''}${pct.toFixed(2)}%`;
+      pctEl.className = `wl-pct ${pos?'pos':'neg'}`;
+      pctEl.style.opacity='1';
+    }
+    if(barEl){ barEl.style.width=`${barW}%`; barEl.style.background=barColor; }
+  }));
 }
 
 /* ══ Tab switching ══ */
@@ -1008,7 +1044,7 @@ function updateProfileBadge(){
   if(pdAv) pdAv.textContent = init;
 }
 
-function renderProfileDropdown(){
+async function renderProfileDropdown(){
   const wl = loadWL();
   const listEl = document.getElementById('pd-fav-list');
   if(!listEl) return;
@@ -1016,17 +1052,29 @@ function renderProfileDropdown(){
     listEl.innerHTML = '<div class="pd-empty"><div class="pd-empty-icon">☆</div>No favorites yet — star any stock to save it</div>';
     return;
   }
+  // Skeleton
   listEl.innerHTML = wl.map(item => {
     const stock = STOCKS.find(s => s.ticker === item.ticker);
-    const cur = stock ? stock.price : item.priceAtAdd;
-    const pct = ((cur - item.priceAtAdd) / item.priceAtAdd * 100);
-    const pos = pct >= 0;
     return `<div class="pd-fav-item" onclick="selectByTicker('${item.ticker}');closeProfile()">
       <span class="pd-fav-ticker">${item.ticker}</span>
       <span class="pd-fav-name">${stock ? stock.name.split(' ').slice(0,2).join(' ') : ''}</span>
-      <span class="pd-fav-pct ${pos?'pos':'neg'}">${pos?'+':''}${pct.toFixed(1)}%</span>
+      <span class="pd-fav-pct" id="pdpct-${item.ticker}" style="opacity:.4">—</span>
     </div>`;
   }).join('');
+  // Fill live prices
+  await Promise.all(wl.map(async item => {
+    const stock = STOCKS.find(s => s.ticker === item.ticker);
+    let livePrice = await fetchLivePrice(item.ticker);
+    if(!livePrice) livePrice = stock ? stock.price : item.priceAtAdd;
+    const pct = ((livePrice - item.priceAtAdd) / item.priceAtAdd * 100);
+    const pos = pct >= 0;
+    const el = document.getElementById(`pdpct-${item.ticker}`);
+    if(el){
+      el.textContent = `${pos?'+':''}${pct.toFixed(1)}%`;
+      el.className = `pd-fav-pct ${pos?'pos':'neg'}`;
+      el.style.opacity = '1';
+    }
+  }));
 }
 
 let _profileOpen = false;
